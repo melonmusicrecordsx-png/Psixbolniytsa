@@ -10,7 +10,7 @@
 body{margin:0;overflow:hidden;background:#050505;color:#eee;font-family:Arial,sans-serif}
 canvas{display:block}
 #hud{position:fixed;inset:0;pointer-events:none;z-index:2}
-#title{position:absolute;top:15px;left:15px;font-size:17px;letter-spacing:3px;text-shadow:0 0 10px #aaa}
+#title{position:absolute;top:15px;left:15px;font-size:17px;letter-spacing:3px}
 #stats{position:absolute;top:48px;left:15px;font-size:13px;line-height:1.8;color:#ccc}
 #message{position:absolute;top:18px;left:50%;transform:translateX(-50%);font-size:13px;text-align:center;color:#ddd}
 #crosshair{position:absolute;left:50%;top:50%;width:5px;height:5px;border:1px solid #ddd;border-radius:50%;transform:translate(-50%,-50%)}
@@ -56,7 +56,7 @@ button{border:1px solid #aaa;background:#171717;color:#eee;padding:14px 24px;fon
     <button id="flashButton">ФОНАРЬ</button>
     <button id="runButton">БЕГ</button>
   </div>
-  <div id="hint">Левый круг — движение · Проводи пальцем по экрану — осмотр</div>
+  <div id="hint">Левый круг — движение · Правая часть экрана — осмотр</div>
 </div>
 
 <script type="module">
@@ -97,14 +97,12 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1;
 document.body.appendChild(renderer.domElement);
 
-// Свет
 scene.add(new THREE.HemisphereLight(0x9aa0aa, 0x171313, 0.45));
 
 const weakLight = new THREE.PointLight(0x778899, 1.1, 18);
 weakLight.position.set(0, 3, 0);
 scene.add(weakLight);
 
-// Фонарик
 const flashlight = new THREE.SpotLight(0xffe6c2, 55, 24, Math.PI/7, 0.45, 1.5);
 flashlight.position.set(0, 0, 0);
 flashlight.target.position.set(0, 0, -1);
@@ -112,7 +110,6 @@ camera.add(flashlight);
 camera.add(flashlight.target);
 scene.add(camera);
 
-// Пол на случай, если модели не загрузятся
 const floor = new THREE.Mesh(
   new THREE.PlaneGeometry(200, 200),
   new THREE.MeshStandardMaterial({color:0x171717, roughness:1})
@@ -121,22 +118,24 @@ floor.rotation.x = -Math.PI/2;
 floor.position.y = -0.05;
 scene.add(floor);
 
-// Загрузка моделей
+// Загружаем только одну модель — палату
 const loader = new GLTFLoader();
 const modelPaths = [
-  './assets/models/F07/ward.glb',
-  './assets/models/F07/corridor.glb'
+  './assets/models/F07/ward.glb'
 ];
 
 function updateLoading(){
-  loadText.textContent = `Загружено моделей: ${loadedCount}/2`;
-  if(loadedCount + failedCount === 2){
+  loadText.textContent = `Загружено моделей: ${loadedCount}/1`;
+
+  if(loadedCount + failedCount === 1){
     startButton.disabled = false;
     startButton.textContent = 'ВОЙТИ В БОЛЬНИЦУ';
+
     if(failedCount > 0){
-      errorText.textContent = 'Не удалось загрузить одну из моделей. Проверь имена файлов и папки.';
+      errorText.textContent = 'Не удалось загрузить ward.glb. Проверь имя и папку файла.';
+      loadText.textContent = 'Ошибка загрузки модели.';
     }else{
-      loadText.textContent = 'Больница готова.';
+      loadText.textContent = 'Палата загружена. Можно начинать.';
     }
   }
 }
@@ -146,6 +145,7 @@ modelPaths.forEach((path) => {
     path,
     (gltf) => {
       const model = gltf.scene;
+
       model.traverse((obj) => {
         if(obj.isMesh){
           obj.castShadow = false;
@@ -155,6 +155,7 @@ modelPaths.forEach((path) => {
           }
         }
       });
+
       scene.add(model);
       loadedCount++;
       updateLoading();
@@ -187,6 +188,7 @@ window.addEventListener('keydown', (e) => {
   if(e.code === 'KeyF') toggleFlashlight();
   if(e.code === 'ShiftLeft' || e.code === 'ShiftRight') running = true;
 });
+
 window.addEventListener('keyup', (e) => {
   keys[e.code] = false;
   if(e.code === 'ShiftLeft' || e.code === 'ShiftRight') running = false;
@@ -199,22 +201,27 @@ function toggleFlashlight(){
   document.getElementById('flashButton').textContent =
     flashlightOn ? 'ФОНАРЬ: ВКЛ' : 'ФОНАРЬ: ВЫКЛ';
 }
+
 document.getElementById('flashButton').addEventListener('click', toggleFlashlight);
+
 document.getElementById('runButton').addEventListener('touchstart', e => {
-  e.preventDefault(); running = true;
+  e.preventDefault();
+  running = true;
 });
 document.getElementById('runButton').addEventListener('touchend', e => {
-  e.preventDefault(); running = false;
+  e.preventDefault();
+  running = false;
 });
 document.getElementById('runButton').addEventListener('mousedown', () => running = true);
 document.getElementById('runButton').addEventListener('mouseup', () => running = false);
 
-// Мышь на ПК
+// Мышь
 renderer.domElement.addEventListener('click', () => {
   if(started && window.matchMedia('(pointer:fine)').matches){
     renderer.domElement.requestPointerLock?.();
   }
 });
+
 document.addEventListener('mousemove', (e) => {
   if(document.pointerLockElement === renderer.domElement){
     yaw -= e.movementX * 0.002;
@@ -223,7 +230,7 @@ document.addEventListener('mousemove', (e) => {
   }
 });
 
-// Сенсорный джойстик
+// Джойстик
 const joy = document.getElementById('joy');
 const knob = document.getElementById('knob');
 let joyPointer = null;
@@ -233,29 +240,39 @@ joy.addEventListener('pointerdown', e => {
   joy.setPointerCapture(e.pointerId);
   moveJoy(e);
 });
+
 joy.addEventListener('pointermove', e => {
   if(e.pointerId === joyPointer) moveJoy(e);
 });
+
 function moveJoy(e){
   const r = joy.getBoundingClientRect();
   let x = e.clientX - (r.left + r.width/2);
   let y = e.clientY - (r.top + r.height/2);
   const max = 38;
   const len = Math.hypot(x,y);
-  if(len > max){x=x/len*max; y=y/len*max;}
+
+  if(len > max){
+    x=x/len*max;
+    y=y/len*max;
+  }
+
   joyX = x/max;
   joyY = y/max;
   knob.style.transform = `translate(${x}px,${y}px)`;
 }
+
 function resetJoy(){
   joyPointer = null;
-  joyX = 0; joyY = 0;
+  joyX = 0;
+  joyY = 0;
   knob.style.transform = 'translate(0,0)';
 }
+
 joy.addEventListener('pointerup', resetJoy);
 joy.addEventListener('pointercancel', resetJoy);
 
-// Осмотр пальцем по правой части экрана
+// Осмотр пальцем
 renderer.domElement.addEventListener('touchstart', e => {
   if(e.touches.length && e.touches[0].clientX > window.innerWidth*0.35){
     lastTouchX = e.touches[0].clientX;
@@ -265,12 +282,15 @@ renderer.domElement.addEventListener('touchstart', e => {
 
 renderer.domElement.addEventListener('touchmove', e => {
   if(!started || !e.touches.length || lastTouchX === null) return;
+
   const t = e.touches[0];
   const dx = t.clientX-lastTouchX;
   const dy = t.clientY-lastTouchY;
+
   yaw -= dx*0.004;
   pitch -= dy*0.004;
   pitch = THREE.MathUtils.clamp(pitch,-1.45,1.45);
+
   lastTouchX = t.clientX;
   lastTouchY = t.clientY;
 },{passive:true});
@@ -283,9 +303,11 @@ renderer.domElement.addEventListener('touchend', () => {
 // Старт
 startButton.addEventListener('click', () => {
   if(startButton.disabled) return;
+
   started = true;
   startScreen.style.display = 'none';
   controls.style.display = 'block';
+
   if(window.matchMedia('(pointer:fine)').matches){
     renderer.domElement.requestPointerLock?.();
   }
@@ -314,7 +336,10 @@ function animate(now){
     side += joyX;
 
     const length = Math.hypot(forward,side);
-    if(length > 1){forward/=length; side/=length;}
+    if(length > 1){
+      forward/=length;
+      side/=length;
+    }
 
     const speed = running ? 4.0 : 2.2;
     const direction = new THREE.Vector3(side,0,-forward);
@@ -325,6 +350,7 @@ function animate(now){
 
     if(flashlightOn){
       battery = Math.max(0,battery-dt*0.12);
+
       if(battery === 0){
         flashlightOn = false;
         flashlight.visible = false;
@@ -340,6 +366,7 @@ function animate(now){
 
   renderer.render(scene,camera);
 }
+
 requestAnimationFrame(animate);
 
 window.addEventListener('resize', () => {
