@@ -3,20 +3,350 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<title>Тихая палата</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>ТИХАЯ ПАЛАТА</title>
 <style>
-body {
-  background: #080808;
-  color: white;
-  font-family: Arial;
-  text-align: center;
-  padding-top: 20vh;
-}
-h1 { color: #ddd; }
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#050505;color:#eee;font-family:Arial,sans-serif}
+canvas{display:block}
+#hud{position:fixed;inset:0;pointer-events:none;z-index:2}
+#title{position:absolute;top:15px;left:15px;font-size:17px;letter-spacing:3px;text-shadow:0 0 10px #aaa}
+#stats{position:absolute;top:48px;left:15px;font-size:13px;line-height:1.8;color:#ccc}
+#message{position:absolute;top:18px;left:50%;transform:translateX(-50%);font-size:13px;text-align:center;color:#ddd}
+#crosshair{position:absolute;left:50%;top:50%;width:5px;height:5px;border:1px solid #ddd;border-radius:50%;transform:translate(-50%,-50%)}
+#start{position:fixed;inset:0;z-index:5;background:radial-gradient(#202020,#030303);display:flex;align-items:center;justify-content:center;text-align:center;padding:25px}
+#panel{max-width:440px}
+h1{font-size:clamp(28px,7vw,48px);letter-spacing:5px;font-weight:400}
+#start p{color:#aaa;line-height:1.7;font-size:14px}
+button{border:1px solid #aaa;background:#171717;color:#eee;padding:14px 24px;font-size:14px;letter-spacing:2px}
+#start button{margin-top:20px}
+#controls{position:fixed;inset:0;z-index:3;pointer-events:none;display:none}
+#joy{position:absolute;left:25px;bottom:30px;width:125px;height:125px;border:1px solid #7778;border-radius:50%;background:#ffffff0b;pointer-events:auto;touch-action:none}
+#knob{position:absolute;left:37px;top:37px;width:50px;height:50px;border-radius:50%;background:#aaa7;border:1px solid #ddd}
+#buttons{position:absolute;right:20px;bottom:30px;display:flex;flex-direction:column;gap:12px;pointer-events:auto}
+#buttons button{padding:13px 15px;min-width:95px;background:#111b;touch-action:none}
+#hint{position:absolute;bottom:15px;left:50%;transform:translateX(-50%);font-size:11px;color:#aaa;white-space:nowrap}
 </style>
 </head>
 <body>
-<h1>ТИХАЯ ПАЛАТА</h1>
-<p>ИГРА ЗАПУЩЕНА</p>
+
+<div id="hud">
+  <div id="title">ТИХАЯ ПАЛАТА</div>
+  <div id="stats">
+    <div>ФОНАРЬ: <span id="battery">100</span>%</div>
+    <div>РАССУДОК: <span id="sanity">100</span>%</div>
+  </div>
+  <div id="message">1986 год · Больница №7</div>
+  <div id="crosshair"></div>
+</div>
+
+<div id="start">
+  <div id="panel">
+    <h1>ТИХАЯ ПАЛАТА</h1>
+    <p id="loadText">Загрузка больницы...</p>
+    <p>Ты не помнишь, как оказался здесь.<br>Найди выход из больницы №7.</p>
+    <button id="startButton" disabled>ЗАГРУЗКА...</button>
+    <p id="errorText"></p>
+  </div>
+</div>
+
+<div id="controls">
+  <div id="joy"><div id="knob"></div></div>
+  <div id="buttons">
+    <button id="flashButton">ФОНАРЬ</button>
+    <button id="runButton">БЕГ</button>
+  </div>
+  <div id="hint">Левый круг — движение · Проводи пальцем по экрану — осмотр</div>
+</div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
+
+const loadText = document.getElementById('loadText');
+const startButton = document.getElementById('startButton');
+const errorText = document.getElementById('errorText');
+const batteryText = document.getElementById('battery');
+const sanityText = document.getElementById('sanity');
+const startScreen = document.getElementById('start');
+const controls = document.getElementById('controls');
+
+let loadedCount = 0;
+let failedCount = 0;
+let started = false;
+let flashlightOn = true;
+let battery = 100;
+let sanity = 100;
+let running = false;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x08090b);
+scene.fog = new THREE.FogExp2(0x08090b, 0.025);
+
+const camera = new THREE.PerspectiveCamera(
+  75, window.innerWidth / window.innerHeight, 0.1, 300
+);
+camera.position.set(0, 1.65, 4);
+camera.rotation.order = 'YXZ';
+
+const renderer = new THREE.WebGLRenderer({antialias:false});
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1;
+document.body.appendChild(renderer.domElement);
+
+// Свет
+scene.add(new THREE.HemisphereLight(0x9aa0aa, 0x171313, 0.45));
+
+const weakLight = new THREE.PointLight(0x778899, 1.1, 18);
+weakLight.position.set(0, 3, 0);
+scene.add(weakLight);
+
+// Фонарик
+const flashlight = new THREE.SpotLight(0xffe6c2, 55, 24, Math.PI/7, 0.45, 1.5);
+flashlight.position.set(0, 0, 0);
+flashlight.target.position.set(0, 0, -1);
+camera.add(flashlight);
+camera.add(flashlight.target);
+scene.add(camera);
+
+// Пол на случай, если модели не загрузятся
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(200, 200),
+  new THREE.MeshStandardMaterial({color:0x171717, roughness:1})
+);
+floor.rotation.x = -Math.PI/2;
+floor.position.y = -0.05;
+scene.add(floor);
+
+// Загрузка моделей
+const loader = new GLTFLoader();
+const modelPaths = [
+  './assets/models/F07/ward.glb',
+  './assets/models/F07/corridor.glb'
+];
+
+function updateLoading(){
+  loadText.textContent = `Загружено моделей: ${loadedCount}/2`;
+  if(loadedCount + failedCount === 2){
+    startButton.disabled = false;
+    startButton.textContent = 'ВОЙТИ В БОЛЬНИЦУ';
+    if(failedCount > 0){
+      errorText.textContent = 'Не удалось загрузить одну из моделей. Проверь имена файлов и папки.';
+    }else{
+      loadText.textContent = 'Больница готова.';
+    }
+  }
+}
+
+modelPaths.forEach((path) => {
+  loader.load(
+    path,
+    (gltf) => {
+      const model = gltf.scene;
+      model.traverse((obj) => {
+        if(obj.isMesh){
+          obj.castShadow = false;
+          obj.receiveShadow = false;
+          if(obj.material){
+            obj.material.side = THREE.DoubleSide;
+          }
+        }
+      });
+      scene.add(model);
+      loadedCount++;
+      updateLoading();
+    },
+    (progress) => {
+      if(progress.total){
+        loadText.textContent =
+          `Загрузка: ${Math.round(progress.loaded/progress.total*100)}%`;
+      }
+    },
+    (error) => {
+      console.error('Ошибка модели:', path, error);
+      failedCount++;
+      updateLoading();
+    }
+  );
+});
+
+// Управление
+const keys = {};
+let joyX = 0;
+let joyY = 0;
+let yaw = 0;
+let pitch = 0;
+let lastTouchX = null;
+let lastTouchY = null;
+
+window.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if(e.code === 'KeyF') toggleFlashlight();
+  if(e.code === 'ShiftLeft' || e.code === 'ShiftRight') running = true;
+});
+window.addEventListener('keyup', (e) => {
+  keys[e.code] = false;
+  if(e.code === 'ShiftLeft' || e.code === 'ShiftRight') running = false;
+});
+
+function toggleFlashlight(){
+  if(battery <= 0) return;
+  flashlightOn = !flashlightOn;
+  flashlight.visible = flashlightOn;
+  document.getElementById('flashButton').textContent =
+    flashlightOn ? 'ФОНАРЬ: ВКЛ' : 'ФОНАРЬ: ВЫКЛ';
+}
+document.getElementById('flashButton').addEventListener('click', toggleFlashlight);
+document.getElementById('runButton').addEventListener('touchstart', e => {
+  e.preventDefault(); running = true;
+});
+document.getElementById('runButton').addEventListener('touchend', e => {
+  e.preventDefault(); running = false;
+});
+document.getElementById('runButton').addEventListener('mousedown', () => running = true);
+document.getElementById('runButton').addEventListener('mouseup', () => running = false);
+
+// Мышь на ПК
+renderer.domElement.addEventListener('click', () => {
+  if(started && window.matchMedia('(pointer:fine)').matches){
+    renderer.domElement.requestPointerLock?.();
+  }
+});
+document.addEventListener('mousemove', (e) => {
+  if(document.pointerLockElement === renderer.domElement){
+    yaw -= e.movementX * 0.002;
+    pitch -= e.movementY * 0.002;
+    pitch = THREE.MathUtils.clamp(pitch, -1.45, 1.45);
+  }
+});
+
+// Сенсорный джойстик
+const joy = document.getElementById('joy');
+const knob = document.getElementById('knob');
+let joyPointer = null;
+
+joy.addEventListener('pointerdown', e => {
+  joyPointer = e.pointerId;
+  joy.setPointerCapture(e.pointerId);
+  moveJoy(e);
+});
+joy.addEventListener('pointermove', e => {
+  if(e.pointerId === joyPointer) moveJoy(e);
+});
+function moveJoy(e){
+  const r = joy.getBoundingClientRect();
+  let x = e.clientX - (r.left + r.width/2);
+  let y = e.clientY - (r.top + r.height/2);
+  const max = 38;
+  const len = Math.hypot(x,y);
+  if(len > max){x=x/len*max; y=y/len*max;}
+  joyX = x/max;
+  joyY = y/max;
+  knob.style.transform = `translate(${x}px,${y}px)`;
+}
+function resetJoy(){
+  joyPointer = null;
+  joyX = 0; joyY = 0;
+  knob.style.transform = 'translate(0,0)';
+}
+joy.addEventListener('pointerup', resetJoy);
+joy.addEventListener('pointercancel', resetJoy);
+
+// Осмотр пальцем по правой части экрана
+renderer.domElement.addEventListener('touchstart', e => {
+  if(e.touches.length && e.touches[0].clientX > window.innerWidth*0.35){
+    lastTouchX = e.touches[0].clientX;
+    lastTouchY = e.touches[0].clientY;
+  }
+},{passive:true});
+
+renderer.domElement.addEventListener('touchmove', e => {
+  if(!started || !e.touches.length || lastTouchX === null) return;
+  const t = e.touches[0];
+  const dx = t.clientX-lastTouchX;
+  const dy = t.clientY-lastTouchY;
+  yaw -= dx*0.004;
+  pitch -= dy*0.004;
+  pitch = THREE.MathUtils.clamp(pitch,-1.45,1.45);
+  lastTouchX = t.clientX;
+  lastTouchY = t.clientY;
+},{passive:true});
+
+renderer.domElement.addEventListener('touchend', () => {
+  lastTouchX = null;
+  lastTouchY = null;
+},{passive:true});
+
+// Старт
+startButton.addEventListener('click', () => {
+  if(startButton.disabled) return;
+  started = true;
+  startScreen.style.display = 'none';
+  controls.style.display = 'block';
+  if(window.matchMedia('(pointer:fine)').matches){
+    renderer.domElement.requestPointerLock?.();
+  }
+});
+
+let previousTime = performance.now();
+
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt = Math.min((now-previousTime)/1000, 0.05);
+  previousTime = now;
+
+  if(started){
+    camera.rotation.y = yaw;
+    camera.rotation.x = pitch;
+
+    let forward = 0;
+    let side = 0;
+
+    if(keys.KeyW || keys.ArrowUp) forward += 1;
+    if(keys.KeyS || keys.ArrowDown) forward -= 1;
+    if(keys.KeyD || keys.ArrowRight) side += 1;
+    if(keys.KeyA || keys.ArrowLeft) side -= 1;
+
+    forward += -joyY;
+    side += joyX;
+
+    const length = Math.hypot(forward,side);
+    if(length > 1){forward/=length; side/=length;}
+
+    const speed = running ? 4.0 : 2.2;
+    const direction = new THREE.Vector3(side,0,-forward);
+    direction.applyAxisAngle(new THREE.Vector3(0,1,0),yaw);
+
+    camera.position.x += direction.x*speed*dt;
+    camera.position.z += direction.z*speed*dt;
+
+    if(flashlightOn){
+      battery = Math.max(0,battery-dt*0.12);
+      if(battery === 0){
+        flashlightOn = false;
+        flashlight.visible = false;
+      }
+    }else{
+      battery = Math.min(100,battery+dt*0.025);
+    }
+
+    sanity = Math.max(0,sanity-dt*0.006);
+    batteryText.textContent = Math.floor(battery);
+    sanityText.textContent = Math.floor(sanity);
+  }
+
+  renderer.render(scene,camera);
+}
+requestAnimationFrame(animate);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth,window.innerHeight);
+});
+</script>
 </body>
 </html>
